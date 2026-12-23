@@ -30,6 +30,12 @@ if [ "${FORGE_DROP_PRIV:-}" != "1" ] && [ "$(id -u)" = "0" ] \
     chown -R "${PUID}:${PGID}" /home/opencode "${MISE_DATA_DIR:-/mise/data}" 2>/dev/null \
         || echo "opencode-forge: some paths already owned by ${PUID}:${PGID} (skipped)" >&2
     chown "${PUID}:${PGID}" /workspace
+    # setpriv drops by number only, leaving no passwd entry — and ssh refuses
+    # to run for a uid that isn't in /etc/passwd ("No user exists for uid N").
+    # Create the entries if PUID/PGID aren't already mapped.
+    getent group "$PGID" >/dev/null 2>&1 || echo "opencode:x:${PGID}:opencode" >> /etc/group
+    getent passwd "$PUID" >/dev/null 2>&1 || \
+        echo "opencode:x:${PUID}:${PGID}:OpenCode service user:/home/opencode:/bin/sh" >> /etc/passwd
     export HOME=/home/opencode
     export FORGE_DROP_PRIV=1
     echo "opencode-forge: dropping privileges to uid=${PUID} gid=${PGID}"
