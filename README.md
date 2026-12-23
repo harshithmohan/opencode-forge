@@ -4,6 +4,10 @@ Generic opencode v2 development-service image. Runs `opencode serve` as a long-l
 
 Everything host-specific is injected at runtime via env and mounts. No user paths are baked into the image.
 
+## Why
+
+A shared opencode agent service for the homelab. Instead of running opencode separately on each machine, `opencode serve` runs as one long-lived container that other systems connect to over the LAN. The workspaces the agent operates on live on the host and are bind-mounted into the container, so every connected client works on the same files with the same toolchain. Use it through the web UI, or connect with the opencode CLI from any machine. The image stays generic — everything host-specific (toolchains, config, credentials) is injected at runtime via mounts and env.
+
 ## What's in the image
 
 - `debian:bookworm-slim` base (glibc — required by mise-managed runtimes)
