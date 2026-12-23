@@ -19,6 +19,7 @@ Everything host-specific is injected at runtime via env and mounts. No user path
 | `OPENCODE_PASSWORD` | yes (for `serve`) | HTTP basic-auth password. The entrypoint refuses to start `serve` when it's unset. Debug commands (`docker run --entrypoint sh ...`) are exempt. |
 | `MISE_CONFIG_FILE` | no | Path to the host's `mise.toml` (toolchain list). Defaults to `/mise/mise.toml` (the baked-in fallback config). |
 | `MISE_DATA_DIR` | no | Where mise installs toolchains. Defaults to `/mise/data`, which is ephemeral (container layer); deployments should mount over it for persistence. |
+| `PUID` / `PGID` | no | Fleet-style uid/gid to run as. When set and the container starts as root, the entrypoint chowns the opencode-owned dirs (`/home/opencode`, `$MISE_DATA_DIR`, `/workspace` top) and re-execs as that user — `mise install`, the server, and agent shells all run as it. Requires `cap_add: SETUID, SETGID, CHOWN` (deploy with `cap_drop: ALL` plus those three). Unset → runs as root, as before. |
 | `TZ` | no | Passed through to the container (tzdata is installed). |
 
 ## Recommended mounts
@@ -26,17 +27,18 @@ Everything host-specific is injected at runtime via env and mounts. No user path
 - **Workspaces**: the directories the agent should operate on, e.g. `/workspace/agent-workspace` and `/workspace/code-workspace`. Working directory is `/workspace`.
 - **`mise.toml`** → mount over `/mise/mise.toml` (the default config path) on persistent storage.
 - **mise data** → mount over `/mise/data` so installed toolchains survive container recreation.
-- **opencode state**: `/root/.local/share/opencode` (sessions, SQLite) and `/root/.config/opencode` (config) → mount both for persistence.
+- **opencode state**: `$HOME/.local/share/opencode` (sessions, SQLite) and `$HOME/.config/opencode` (config) → mount both for persistence. With `PUID` set, mount under `/home/opencode/...` — the service user cannot traverse `/root`.
 
 Keep all of these on real (non-network, non-FUSE) storage: opencode's state is SQLite (WAL) and mise-data is thousands of small files.
 
 ## Startup sequence
 
-1. **Password gate** — aborts `serve` without a valid `OPENCODE_PASSWORD`.
-2. **Config resolution** — copies the active `mise.toml` (`MISE_CONFIG_FILE` or baked fallback) to `~/.config/mise/config.toml`, mise's standard global-default location, so shims resolve identically for the server, the TUI, and `docker exec` shells.
-3. **PATH/symlink fixes** — symlinks `/mise/data → $MISE_DATA_DIR` when overridden, and puts `${MISE_DATA_DIR}/shims` on PATH.
-4. **`mise install`** — installs any tools not yet present; a no-op when everything is already installed. Fails loudly on network/integrity problems so `restart: always` retries instead of serving degraded.
-5. **Exec** the command (default `serve`) as PID 1 child, with `JAVA_HOME`/`DOTNET_ROOT` exported best-effort.
+1. **uid drop** (only when `PUID`/`PGID` are set) — chowns the opencode-owned dirs, sets `HOME=/home/opencode`, and re-execs as that uid via `setpriv`. Everything below then runs as the service user.
+2. **Password gate** — aborts `serve` without a valid `OPENCODE_PASSWORD`.
+3. **Config resolution** — copies the active `mise.toml` (`MISE_CONFIG_FILE` or baked fallback) to `~/.config/mise/config.toml`, mise's standard global-default location, so shims resolve identically for the server, the TUI, and `docker exec` shells.
+4. **PATH/symlink fixes** — symlinks `/mise/data → $MISE_DATA_DIR` when overridden, and puts `${MISE_DATA_DIR}/shims` on PATH.
+5. **`mise install`** — installs any tools not yet present; a no-op when everything is already installed. Fails loudly on network/integrity problems so `restart: always` retries instead of serving degraded.
+6. **Exec** the command (default `serve`) as PID 1 child, with `JAVA_HOME`/`DOTNET_ROOT` exported best-effort.
 
 ## Toolchain management
 
@@ -60,12 +62,12 @@ Because the tag floats, **pull the new image before redeploying** — redeployin
 - **API**: port `4096` with HTTP basic auth, username `opencode`, password = `OPENCODE_PASSWORD`. OpenAPI spec at `/openapi.json`.
 - **Health**: `GET /api/info` — requires basic auth (used by the Docker healthcheck). `/global/health` and friends are SPA catch-alls, not real health endpoints.
 - **TUI**: `docker exec -it <container> opencode` — runs in the mounted workspaces.
-- **Shells**: `docker exec <container> sh -c 'node --version'` works out of the box (shims + global defaults are set up at startup). For `JAVA_HOME`/`DOTNET_ROOT` in an interactive shell use a login shell: `docker exec -it <container> sh -l`. Agent subprocesses spawned by the server inherit both from the server process.
+- **Shells**: `docker exec <container> sh -c 'node --version'` works out of the box (shims + global defaults are set up at startup). For `JAVA_HOME`/`DOTNET_ROOT` in an interactive shell use a login shell: `docker exec -it <container> sh -l`. Agent subprocesses spawned by the server inherit both from the server process. Note: `docker exec` shells run as the image user (root), not the `PUID` — to debug as the service user: `docker exec -it <container> setpriv --reuid 99 --regid 100 --clear-groups bash` (works because the stack keeps `CAP_SETUID`).
 
 ## Security notes
 
 - The password is visible via `docker inspect` to anyone with docker access on the host — standard for homelab LAN services, but use scoped/spend-capped provider API keys rather than broad ones.
-- The container runs as root. It has no extra capabilities; deploy with `cap_drop: ALL` + `no-new-privileges`.
+- With `PUID`/`PGID` set the service runs as that uid (recommended — files it creates are owned correctly on the host). Deploy with `cap_drop: ALL` + `cap_add: SETUID, SETGID, CHOWN` (the entrypoint's uid drop) + `no-new-privileges`. `DAC_OVERRIDE` stays dropped, so root in the container cannot bypass file permissions — chown host-side state/config dirs to the `PUID:PGID` (the sync command does this).
 - The SPA catch-all routes (`/global/health`, `/health`, `/healthz`) answer unauthenticated with 200 HTML but prove nothing about API health; every `/api/*` endpoint requires the password.
 
 ## Backup

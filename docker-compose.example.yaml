@@ -16,6 +16,11 @@ services:
       # below are the image defaults — the mounts give them persistence.
       MISE_CONFIG_FILE: /mise/mise.toml
       MISE_DATA_DIR: /mise/data
+      # Optional: run as this uid/gid instead of root (fleet convention).
+      # The entrypoint chowns the opencode-owned dirs and drops to it.
+      # Requires cap_add: SETUID, SETGID, CHOWN (see below).
+      PUID: "99"
+      PGID: "100"
     volumes:
       # Workspaces the agent operates on.
       - ./workspaces/agent:/workspace/agent-workspace
@@ -23,6 +28,16 @@ services:
       # Toolchain config and installed toolchains (mounted over the defaults).
       - ./opencode-forge/mise.toml:/mise/mise.toml
       - ./opencode-forge/mise-data:/mise/data
-      # opencode state (sessions, SQLite) and config.
-      - ./opencode-forge/state/share:/root/.local/share/opencode
-      - ./opencode-forge/state/config:/root/.config/opencode
+      # opencode state (sessions, SQLite) and config. Under /home/opencode
+      # because the service user cannot traverse /root.
+      - ./opencode-forge/state/share:/home/opencode/.local/share/opencode
+      - ./opencode-forge/state/config:/home/opencode/.config/opencode
+    cap_drop:
+      - ALL
+    # Only the caps the entrypoint needs to drop privileges (PUID/PGID).
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true

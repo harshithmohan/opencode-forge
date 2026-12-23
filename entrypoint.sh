@@ -1,5 +1,9 @@
 #!/bin/sh
 # opencode-forge entrypoint:
+#   0. optional uid drop (fleet PUID/PGID convention): when PUID/PGID are set
+#      and we start as root, fix ownership of the opencode-owned dirs and
+#      re-exec as that uid, so mise install / server / agent shells all run
+#      as the service user. Needs CAP_SETUID/SETGID/CHOWN (cap_add in compose).
 #   1. fail closed on missing OPENCODE_PASSWORD (serve mode only)
 #   2. resolve the mise config: mounted MISE_CONFIG_FILE wins, baked-in
 #      default is the fallback so a plain `docker run` never crash-loops
@@ -8,6 +12,22 @@
 #      problems so `restart: always` retries instead of running degraded)
 #   4. exec the command as PID 1 child
 set -eu
+
+# --- 0. uid drop (PUID/PGID) ----------------------------------------------------
+# FORGE_DROP_PRIV marks the second pass so the re-exec doesn't loop. Only the
+# opencode-owned paths are chowned: home, mise data, and the /workspace top
+# dir — never recursed into the mounted workspaces. When PUID/PGID are unset
+# (plain `docker run`) everything below runs as before, as root.
+if [ "${FORGE_DROP_PRIV:-}" != "1" ] && [ "$(id -u)" = "0" ] \
+   && [ -n "${PUID:-}" ] && [ -n "${PGID:-}" ]; then
+    mkdir -p /home/opencode "${MISE_DATA_DIR:-/mise/data}"
+    chown -R "${PUID}:${PGID}" /home/opencode "${MISE_DATA_DIR:-/mise/data}"
+    chown "${PUID}:${PGID}" /workspace
+    export HOME=/home/opencode
+    export FORGE_DROP_PRIV=1
+    echo "opencode-forge: dropping privileges to uid=${PUID} gid=${PGID}"
+    exec setpriv --reuid "$PUID" --regid "$PGID" --clear-groups /entrypoint.sh "$@"
+fi
 
 # --- 1. password gate ---------------------------------------------------------
 # Only enforced for `serve`: debugging commands (docker run --entrypoint bash,
