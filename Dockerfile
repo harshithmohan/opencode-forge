@@ -83,7 +83,10 @@ COPY mise.toml /mise/mise.toml
 # agent subprocesses don't read profile.d; they inherit from the server).
 COPY opencode-forge.sh /etc/profile.d/opencode-forge.sh
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod 0755 /entrypoint.sh
+# Fresh pairing-link helper (the `opencode pair` CLI can't discover a remote
+# `serve`; this creates the code via the authenticated API instead).
+COPY opencode-pair-link.sh /usr/local/bin/opencode-pair-link
+RUN chmod 0755 /entrypoint.sh /usr/local/bin/opencode-pair-link
 
 RUN mkdir -p /workspace
 WORKDIR /workspace
