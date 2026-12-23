@@ -23,10 +23,10 @@ A shared opencode agent service for the homelab. Instead of running opencode sep
 | Env | Required | Meaning |
 | --- | --- | --- |
 | `OPENCODE_PASSWORD` | yes (for `serve`) | HTTP basic-auth password. The entrypoint refuses to start `serve` when it's unset. Debug commands (`docker run --entrypoint sh ...`) are exempt. |
-| `GH_TOKEN` | no | GitHub CLI auth. gh reads it from the env directly — no on-disk state, no HOME dependence. Prefer this over `gh auth login`: that writes to `$HOME/.config/gh`, which is unmounted (evaporates on recreation) and differs between `docker exec` shells (`HOME=/root`) and the agent (`HOME=/home/opencode`). Use a narrowly-scoped PAT — fine-grained preferred; a classic PAT with minimal scopes also works. gh API commands work with the env token; pushing over HTTPS additionally needs `gh auth setup-git` (as the service user) or a mounted SSH key. |
-| `MISE_CONFIG_FILE` | no | Path to the host's `mise.toml` (toolchain list). Defaults to `/mise/mise.toml` (the baked-in fallback config). |
+| `GH_TOKEN` | no | GitHub CLI auth. gh reads it from the env directly — no on-disk state, no HOME dependence. Prefer this over `gh auth login`: that writes to `$HOME/.config/gh`, which is unmounted (evaporates on recreation) and differs between `docker exec` shells (`HOME=/root`) and the agent (`HOME=/home/opencode`, when `PUID`/`PGID` are set; otherwise everything runs as root). Use a narrowly-scoped PAT — fine-grained preferred; a classic PAT with minimal scopes also works. gh API commands work with the env token; pushing over HTTPS additionally needs `gh auth setup-git` (as the service user) or a mounted SSH key. |
+| `MISE_CONFIG_FILE` | no | Path to the host's `mise.toml` (toolchain list). Defaults to `/mise/mise.toml` (the baked-in fallback config). If set explicitly, the file must exist — the entrypoint exits rather than serving without toolchains. |
 | `MISE_DATA_DIR` | no | Where mise installs toolchains. Defaults to `/mise/data`, which is ephemeral (container layer); deployments should mount over it for persistence. |
-| `PUID` / `PGID` | no | Fleet-style uid/gid to run as. When set and the container starts as root, the entrypoint chowns the opencode-owned dirs (`/home/opencode`, `$MISE_DATA_DIR`, `/workspace` top) and re-execs as that user — `mise install`, the server, and agent shells all run as it. Requires `cap_add: SETUID, SETGID, CHOWN` (deploy with `cap_drop: ALL` plus those three). Unset → runs as root, as before. |
+| `PUID` / `PGID` | no | Fleet-style uid/gid to run as. Must be set together and numeric (partial or non-numeric values abort startup). When set and the container starts as root, the entrypoint chowns the opencode-owned dirs (`/home/opencode`, `$MISE_DATA_DIR`, `/workspace` top), adds `/etc/passwd`/`/etc/group` entries if unmapped, and re-execs as that user — `mise install`, the server, and agent shells all run as it. Requires `cap_add: SETUID, SETGID, CHOWN` (deploy with `cap_drop: ALL` plus those three). Unset → runs as root, as before. |
 | `TZ` | no | Passed through to the container (tzdata is installed). |
 
 ## Recommended mounts
@@ -41,12 +41,13 @@ Keep all of these on real (non-network, non-FUSE) storage: opencode's state is S
 
 ## Startup sequence
 
-1. **uid drop** (only when `PUID`/`PGID` are set) — chowns the opencode-owned dirs, sets `HOME=/home/opencode`, and re-execs as that uid via `setpriv`. Everything below then runs as the service user.
-2. **Password gate** — aborts `serve` without a valid `OPENCODE_PASSWORD`.
-3. **Config resolution** — copies the active `mise.toml` (`MISE_CONFIG_FILE` or baked fallback) to `~/.config/mise/config.toml`, mise's standard global-default location, so shims resolve identically for the server, the TUI, and `docker exec` shells.
-4. **PATH/symlink fixes** — symlinks `/mise/data → $MISE_DATA_DIR` when overridden, and puts `${MISE_DATA_DIR}/shims` on PATH.
-5. **`mise install`** — installs any tools not yet present; a no-op when everything is already installed. Fails loudly on network/integrity problems so `restart: always` retries instead of serving degraded.
-6. **Exec** the command (default `serve`) as PID 1 child, with `JAVA_HOME`/`DOTNET_ROOT` exported best-effort.
+1. **Data-dir symlink** — when `MISE_DATA_DIR` is overridden, symlinks `/mise/data → $MISE_DATA_DIR`. Runs before the uid drop because `/mise` is root-owned.
+2. **PUID/PGID validation + uid drop** (only when `PUID`/`PGID` are set) — validates both are set and numeric; chowns the opencode-owned dirs, adds `/etc/passwd`/`/etc/group` entries if unmapped, sets `HOME=/home/opencode`, and re-execs as that uid via `setpriv`. Everything below then runs as the service user.
+3. **Password gate** — aborts `serve` without `OPENCODE_PASSWORD` set (any non-empty value).
+4. **Config resolution** — an explicitly set `MISE_CONFIG_FILE` must exist (otherwise exit 1); copies the active `mise.toml` (`MISE_CONFIG_FILE` or baked fallback) to `~/.config/mise/config.toml`, mise's standard global-default location, so shims resolve identically for the server, the TUI, and `docker exec` shells. Removes any stale copy when no config exists.
+5. **PATH fix** — puts `${MISE_DATA_DIR}/shims` on PATH.
+6. **`mise install`** — installs any tools not yet present; a no-op when everything is already installed. Fails loudly on network/integrity problems so the restart policy (`restart: always` / `unless-stopped`) retries instead of serving degraded.
+7. **Exec** the command (default `serve`) as PID 1 child, with `JAVA_HOME`/`DOTNET_ROOT` exported best-effort.
 
 ## Toolchain management
 
@@ -62,6 +63,8 @@ A public image is published to GHCR by `.github/workflows/docker-publish.yml`: e
 docker pull ghcr.io/harshithmohan/opencode-forge:latest
 ```
 
+The image is `linux/amd64` only: the opencode package installed is `@opencode/cli-linux-x64`.
+
 To build locally (e.g., testing changes before pushing):
 
 ```sh
@@ -76,14 +79,19 @@ Because the `latest` tag floats, **pull the new image before redeploying** — r
 - **Health**: `GET /api/info` — requires basic auth (used by the Docker healthcheck). `/global/health` and friends are SPA catch-alls, not real health endpoints.
 - **TUI**: `docker exec -it <container> opencode` — runs in the mounted workspaces.
 - **Web UI login**: sign in with a pairing link. `docker exec -it <container> opencode-pair-link [base-url]` creates a fresh one-time code via the API and prints `<base-url>/auth/connect/<code>` (default base `http://localhost:4096`; pass your reverse-proxy URL to use it from a browser). Codes expire after 5 minutes — generate a new one as needed. Avoid `opencode pair` against a remote `serve`: it issues codes against its own ephemeral instance, so the link won't redeem.
-- **Shells**: mise's global tool config lives under the service user's home (`/home/opencode/.config/mise/`), and `docker exec` shells inherit `HOME=/root` — so resolve tools with the service home set: `docker exec -it <container> env HOME=/home/opencode sh -lc 'node --version'` (login shell also sets `JAVA_HOME`/`DOTNET_ROOT`). Agent subprocesses spawned by the server already inherit `HOME`, `JAVA_HOME`, and `DOTNET_ROOT` from PID 1. Note: `docker exec` shells run as the image user (root), not the `PUID` — to debug as the service user: `docker exec -it <container> setpriv --reuid 99 --regid 100 --clear-groups env HOME=/home/opencode bash -l` (works because the stack keeps `CAP_SETUID`).
+- **Shells**: mise's global tool config lives under the service user's home (`/home/opencode/.config/mise/`), and `docker exec` shells inherit `HOME=/root` — so resolve tools with the service home set: `docker exec -it <container> env HOME=/home/opencode sh -lc 'node --version'` (login shell also sets `JAVA_HOME`/`DOTNET_ROOT`). Agent subprocesses spawned by the server already inherit `HOME`, `JAVA_HOME`, and `DOTNET_ROOT` from PID 1. Note: `docker exec` shells run as the image user (root), not the `PUID` — to debug as the service user: `docker exec -it <container> setpriv --reuid <PUID> --regid <PGID> --clear-groups env HOME=/home/opencode bash -l` (substitute your configured IDs; works because the stack keeps `CAP_SETUID`).
 
 ## Security notes
 
 - The password (and `GH_TOKEN`, if set) are visible via `docker inspect` to anyone with docker access on the host — standard for homelab LAN services, but use scoped/spend-capped provider API keys rather than broad ones.
 - With `PUID`/`PGID` set the service runs as that uid (recommended — files it creates are owned correctly on the host). Deploy with `cap_drop: ALL` + `cap_add: SETUID, SETGID, CHOWN` (the entrypoint's uid drop) + `no-new-privileges`. `DAC_OVERRIDE` stays dropped, so root in the container cannot bypass file permissions — chown host-side state/config dirs to the `PUID:PGID` (the sync command does this).
 - The SPA catch-all routes (`/global/health`, `/health`, `/healthz`) answer unauthenticated with 200 HTML but prove nothing about API health; every `/api/*` endpoint requires the password.
+- `git config --system safe.directory '*'` is set in the image so git accepts bind-mounted repos owned by another uid; it disables dubious-ownership protection for every repo inside the container. Acceptable for this single-service shared-workspace model, but run untrusted repos/code in a separate container.
 
 ## Backup
 
 The mounted opencode state contains SQLite databases. Stop the container before file-level backups (rsync/borg), or snapshot with `sqlite3 ... ".backup ..."`, to avoid copying a half-written WAL.
+
+## Open items
+
+- [ ] Add `arm64` support — the image is currently `linux/amd64` only (Dockerfile hardcodes `@opencode/cli-linux-x64`; the publish workflow builds only `linux/amd64`).

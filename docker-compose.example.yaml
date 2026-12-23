@@ -1,5 +1,10 @@
 # Example docker compose for opencode-forge.
-# Adjust the image name, paths, and port to your environment.
+# Adjust the image name, paths, and port to your environment. Paths below
+# assume this file lives in a deployment directory containing `opencode-forge/`
+# (mise.toml, mise-data/, state/, cache/) and `workspaces/` — e.g. the
+# docker-stacks layout; adjust to match your tree. If a bind-mounted mise.toml
+# path doesn't exist, Docker auto-creates it as a directory and startup fails
+# (MISE_CONFIG_FILE must be a regular file).
 # The image tag floats — pull the new image before redeploying.
 services:
   opencode-forge:

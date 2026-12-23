@@ -117,7 +117,8 @@ EXPOSE 4096
 # /global/health and friends are SPA catch-all routes (200 + HTML for any
 # path) — they only prove the HTTP server is up. /api/info is a real API
 # route; basic-auth'd with the runtime password so it also proves auth works.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+# A 600s start period covers a cold `mise install` on a fresh volume.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=600s --retries=3 \
     CMD curl -fsS -u "opencode:${OPENCODE_PASSWORD}" http://127.0.0.1:4096/api/info || exit 1
 
 ENTRYPOINT ["/entrypoint.sh"]

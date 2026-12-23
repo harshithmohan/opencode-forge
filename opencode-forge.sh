@@ -10,11 +10,11 @@ case ":${PATH}:" in
 esac
 unset _of_shims
 if command -v mise >/dev/null 2>&1; then
-    _of_java_home="$(mise where java 2>/dev/null)"
+    _of_java_home="$(mise where java 2>/dev/null || true)"
     if [ -n "$_of_java_home" ]; then
         export JAVA_HOME="$_of_java_home"
     fi
-    _of_dotnet_root="$(mise where dotnet 2>/dev/null)"
+    _of_dotnet_root="$(mise where dotnet 2>/dev/null || true)"
     if [ -n "$_of_dotnet_root" ]; then
         export DOTNET_ROOT="$_of_dotnet_root"
     fi

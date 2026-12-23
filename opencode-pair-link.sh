@@ -20,8 +20,12 @@ if [ -z "${OPENCODE_PASSWORD:-}" ]; then
     exit 1
 fi
 
-CODE=$(curl -sf -X POST "http://localhost:4096/api/pair" \
-    -u "opencode:${OPENCODE_PASSWORD}" 2>/dev/null \
+# Pass credentials via stdin config (-K -) so the password never appears in
+# curl's argv (/proc/*/cmdline).
+ESCAPED_PW=$(printf '%s' "$OPENCODE_PASSWORD" | sed 's/[\\"]/\\&/g')
+CODE=$(printf 'user = "opencode:%s"\n' "$ESCAPED_PW" \
+    | curl -sf --connect-timeout 5 --max-time 10 -K - -X POST \
+        "http://localhost:4096/api/pair" 2>/dev/null \
     | jq -r '.code // empty' 2>/dev/null)
 
 if [ -z "${CODE:-}" ]; then
