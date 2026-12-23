@@ -62,7 +62,7 @@ Because the tag floats, **pull the new image before redeploying** — redeployin
 - **API**: port `4096` with HTTP basic auth, username `opencode`, password = `OPENCODE_PASSWORD`. OpenAPI spec at `/openapi.json`.
 - **Health**: `GET /api/info` — requires basic auth (used by the Docker healthcheck). `/global/health` and friends are SPA catch-alls, not real health endpoints.
 - **TUI**: `docker exec -it <container> opencode` — runs in the mounted workspaces.
-- **Shells**: `docker exec <container> sh -c 'node --version'` works out of the box (shims + global defaults are set up at startup). For `JAVA_HOME`/`DOTNET_ROOT` in an interactive shell use a login shell: `docker exec -it <container> sh -l`. Agent subprocesses spawned by the server inherit both from the server process. Note: `docker exec` shells run as the image user (root), not the `PUID` — to debug as the service user: `docker exec -it <container> setpriv --reuid 99 --regid 100 --clear-groups bash` (works because the stack keeps `CAP_SETUID`).
+- **Shells**: mise's global tool config lives under the service user's home (`/home/opencode/.config/mise/`), and `docker exec` shells inherit `HOME=/root` — so resolve tools with the service home set: `docker exec -it <container> env HOME=/home/opencode sh -lc 'node --version'` (login shell also sets `JAVA_HOME`/`DOTNET_ROOT`). Agent subprocesses spawned by the server already inherit `HOME`, `JAVA_HOME`, and `DOTNET_ROOT` from PID 1. Note: `docker exec` shells run as the image user (root), not the `PUID` — to debug as the service user: `docker exec -it <container> setpriv --reuid 99 --regid 100 --clear-groups env HOME=/home/opencode bash -l` (works because the stack keeps `CAP_SETUID`).
 
 ## Security notes
 

@@ -21,7 +21,14 @@ set -eu
 if [ "${FORGE_DROP_PRIV:-}" != "1" ] && [ "$(id -u)" = "0" ] \
    && [ -n "${PUID:-}" ] && [ -n "${PGID:-}" ]; then
     mkdir -p /home/opencode "${MISE_DATA_DIR:-/mise/data}"
-    chown -R "${PUID}:${PGID}" /home/opencode "${MISE_DATA_DIR:-/mise/data}"
+    # Tolerant chown: root (no DAC_OVERRIDE) cannot traverse directories the
+    # app created as PUID with owner-only perms (e.g. plugin state under
+    # ~/.local/state) — but those are already owned by PUID, so skipping them
+    # is a no-op. Everything root CAN reach is root-owned leftovers needing
+    # the fix. Without the tolerance, set -eu aborts the whole entrypoint and
+    # the container crash-loops on every restart after the first plugin run.
+    chown -R "${PUID}:${PGID}" /home/opencode "${MISE_DATA_DIR:-/mise/data}" 2>/dev/null \
+        || echo "opencode-forge: some paths already owned by ${PUID}:${PGID} (skipped)" >&2
     chown "${PUID}:${PGID}" /workspace
     export HOME=/home/opencode
     export FORGE_DROP_PRIV=1
