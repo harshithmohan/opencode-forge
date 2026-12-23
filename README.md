@@ -4,6 +4,8 @@ Generic opencode v2 development-service image. Runs `opencode serve` as a long-l
 
 Everything host-specific is injected at runtime via env and mounts. No user paths are baked into the image.
 
+Prebuilt image (public, no login needed): `ghcr.io/harshithmohan/opencode-forge:latest`.
+
 ## Why
 
 A shared opencode agent service for the homelab. Instead of running opencode separately on each machine, `opencode serve` runs as one long-lived container that other systems connect to over the LAN. The workspaces the agent operates on live on the host and are bind-mounted into the container, so every connected client works on the same files with the same toolchain. Use it through the web UI, or connect with the opencode CLI from any machine. The image stays generic — everything host-specific (toolchains, config, credentials) is injected at runtime via mounts and env.
@@ -53,14 +55,19 @@ Keep all of these on real (non-network, non-FUSE) storage: opencode's state is S
 
 ## Build
 
-Build on a machine with docker and network access, tagging for your registry:
+A public image is published to GHCR by `.github/workflows/docker-publish.yml`: every push to `main` rebuilds and tags `latest`, `v*` tags get version tags, and every build also gets a `sha-<short>` tag. No registry login is needed to pull:
 
 ```sh
-docker build -t <registry>/opencode-forge:latest .
-docker push <registry>/opencode-forge:latest
+docker pull ghcr.io/harshithmohan/opencode-forge:latest
 ```
 
-Because the tag floats, **pull the new image before redeploying** — redeploying without pulling re-uses the old local image.
+To build locally (e.g., testing changes before pushing):
+
+```sh
+docker build -t opencode-forge:test .
+```
+
+Because the `latest` tag floats, **pull the new image before redeploying** — redeploying without pulling re-uses the old local image.
 
 ## Usage
 

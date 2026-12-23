@@ -3,7 +3,7 @@
 # The image tag floats — pull the new image before redeploying.
 services:
   opencode-forge:
-    image: <registry>/opencode-forge:latest
+    image: ghcr.io/harshithmohan/opencode-forge:latest
     container_name: opencode-forge
     restart: unless-stopped
     ports:

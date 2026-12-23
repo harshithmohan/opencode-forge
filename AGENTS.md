@@ -37,4 +37,4 @@ Verify with `curl -fsS -u "opencode:testpw" http://127.0.0.1:4096/api/info`. Reb
 ## Conventions
 
 - Commits are user-gated: never commit or push without an explicit request.
-- Keep `README.md` repo-generic: no registry or deployment-target mentions there.
+- Keep `README.md` repo-generic: the published GHCR image reference is fine (it's part of the repo's artifact), but no deployment targets (hosts, ports, secrets, host paths) — those live in docker-stacks.
