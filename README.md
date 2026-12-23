@@ -13,7 +13,7 @@ A shared opencode agent service for the homelab. Instead of running opencode sep
 ## What's in the image
 
 - `debian:bookworm-slim` base (glibc — required by mise-managed runtimes)
-- Base tools: git, curl, jq, ripgrep, build-essential, openssh-client, tzdata, libicu72, unzip, xz-utils, file, procps
+- Base tools: git, curl, jq, ripgrep, build-essential, openssh-client, tzdata, libicu72, unzip, xz-utils, file, procps, gh
 - `mise` pinned via `ARG MISE_VERSION` (default 2026.12.15), installed to `/usr/local/bin/mise`
 - opencode v2 — floating 2.x: the newest stable 2.x release is resolved from the npm registry **at build time** (prereleases excluded). Upgrading opencode = rebuild + redeploy; a future 3.x line is not picked up automatically
 - Baked fallback toolchain config at `/mise/mise.toml` (node lts, python 3.12, java lts, dotnet lts), used only when no `MISE_CONFIG_FILE` is mounted
@@ -23,6 +23,7 @@ A shared opencode agent service for the homelab. Instead of running opencode sep
 | Env | Required | Meaning |
 | --- | --- | --- |
 | `OPENCODE_PASSWORD` | yes (for `serve`) | HTTP basic-auth password. The entrypoint refuses to start `serve` when it's unset. Debug commands (`docker run --entrypoint sh ...`) are exempt. |
+| `GH_TOKEN` | no | GitHub CLI auth. gh reads it from the env directly — no on-disk state, no HOME dependence. Prefer this over `gh auth login`: that writes to `$HOME/.config/gh`, which is unmounted (evaporates on recreation) and differs between `docker exec` shells (`HOME=/root`) and the agent (`HOME=/home/opencode`). Use a narrowly-scoped fine-grained PAT. gh API commands work with the env token; pushing over HTTPS additionally needs `gh auth setup-git` (as the service user) or a mounted SSH key. |
 | `MISE_CONFIG_FILE` | no | Path to the host's `mise.toml` (toolchain list). Defaults to `/mise/mise.toml` (the baked-in fallback config). |
 | `MISE_DATA_DIR` | no | Where mise installs toolchains. Defaults to `/mise/data`, which is ephemeral (container layer); deployments should mount over it for persistence. |
 | `PUID` / `PGID` | no | Fleet-style uid/gid to run as. When set and the container starts as root, the entrypoint chowns the opencode-owned dirs (`/home/opencode`, `$MISE_DATA_DIR`, `/workspace` top) and re-execs as that user — `mise install`, the server, and agent shells all run as it. Requires `cap_add: SETUID, SETGID, CHOWN` (deploy with `cap_drop: ALL` plus those three). Unset → runs as root, as before. |
@@ -79,7 +80,7 @@ Because the `latest` tag floats, **pull the new image before redeploying** — r
 
 ## Security notes
 
-- The password is visible via `docker inspect` to anyone with docker access on the host — standard for homelab LAN services, but use scoped/spend-capped provider API keys rather than broad ones.
+- The password (and `GH_TOKEN`, if set) are visible via `docker inspect` to anyone with docker access on the host — standard for homelab LAN services, but use scoped/spend-capped provider API keys rather than broad ones.
 - With `PUID`/`PGID` set the service runs as that uid (recommended — files it creates are owned correctly on the host). Deploy with `cap_drop: ALL` + `cap_add: SETUID, SETGID, CHOWN` (the entrypoint's uid drop) + `no-new-privileges`. `DAC_OVERRIDE` stays dropped, so root in the container cannot bypass file permissions — chown host-side state/config dirs to the `PUID:PGID` (the sync command does this).
 - The SPA catch-all routes (`/global/health`, `/health`, `/healthz`) answer unauthenticated with 200 HTML but prove nothing about API health; every `/api/*` endpoint requires the password.
 

@@ -5,6 +5,7 @@
 # Contents:
 #   - debian:bookworm-slim base (glibc; required for mise-managed runtimes)
 #   - base dev tools: git, curl, jq, ripgrep, build-essential, openssh-client
+#   - gh CLI (official apt repo; version floats, keyring pinned) for GitHub ops
 #   - runtime deps: tzdata (TZ support), libicu72 (dotnet globalization)
 #   - mise (pinned via ARG) for toolchain management
 #   - opencode v2: floating 2.x — newest stable 2.x resolved from npm at
@@ -34,6 +35,26 @@ RUN apt-get update \
         file \
         procps \
     && rm -rf /var/lib/apt/lists/*
+
+# --- gh CLI (official apt repo, pinned keyring) --------------------------------
+# The gh version floats with the `stable` repo (like opencode below); only the
+# signing keyring is pinned — bump GH_KEYRING_SHA256 if GitHub rotates keys
+# (the build then fails loudly until bumped, which is the point). The apt repo
+# and keyring are removed after install: upgrades here are rebuilds, so they
+# serve no purpose at runtime.
+ARG GH_KEYRING_SHA256=6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
+RUN set -eu; \
+    mkdir -p -m 755 /etc/apt/keyrings /etc/apt/sources.list.d; \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    echo "${GH_KEYRING_SHA256}  /etc/apt/keyrings/githubcli-archive-keyring.gpg" | sha256sum -c -; \
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends gh; \
+    rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/github-cli.list /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    gh --version
 
 # Workspaces are bind-mounted from the host; without this, git refuses every
 # repo owned by a different uid ("dubious ownership").

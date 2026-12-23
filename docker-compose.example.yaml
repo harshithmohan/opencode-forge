@@ -12,6 +12,9 @@ services:
       # Required for serve: HTTP basic-auth password.
       # The container refuses to start without it.
       OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?set OPENCODE_PASSWORD in your environment}
+      # Optional: GitHub CLI (gh) auth — gh reads GH_TOKEN from the env
+      # directly (no on-disk state). Use a narrowly-scoped fine-grained PAT.
+      # GH_TOKEN: ${GH_TOKEN:-}
       # Toolchain config and install directory. Both optional; the values
       # below are the image defaults — the mounts give them persistence.
       MISE_CONFIG_FILE: /mise/mise.toml
