@@ -5,7 +5,7 @@ Docker image that runs `opencode serve` (opencode v2) with a full dev toolchain 
 ## Layout
 
 - `Dockerfile` — `debian:bookworm-slim` base (glibc, required by mise-managed runtimes); installs base dev tools; pins mise via `ARG MISE_VERSION`; resolves the newest stable opencode **2.x** from npm at build time (prereleases excluded; 3.x is not picked up automatically); adds `safe.directory '*'` for bind-mounted repos; `WORKDIR /workspace`; `HEALTHCHECK` probes authenticated `/api/info`; `ENTRYPOINT ["/entrypoint.sh"]`, `CMD ["serve", "--hostname", "0.0.0.0", "--port", "4096"]`.
-- `entrypoint.sh` — POSIX `sh`; password gate for `serve` only; resolves `mise.toml` (`MISE_CONFIG_FILE` or baked `/mise/mise.toml`), copies it to `~/.config/mise/config.toml`, symlinks `/mise/data → $MISE_DATA_DIR` when overridden, puts shims on PATH, unsets `MISE_CONFIG_FILE`, runs `mise install` (no-op when cached; fails loudly so `restart: always` retries), exports `JAVA_HOME`/`DOTNET_ROOT` best-effort, then `exec opencode "$@"`.
+- `entrypoint.sh` — POSIX `sh`; optional uid drop first: when `PUID`/`PGID` are set and we start as root, chowns `/home/opencode`, `$MISE_DATA_DIR`, and the `/workspace` top dir (tolerant — paths root can't traverse are already PUID-owned), then re-execs itself via `setpriv` as that uid (`FORGE_DROP_PRIV=1` prevents a loop); then password gate for `serve` only; resolves `mise.toml` (`MISE_CONFIG_FILE` or baked `/mise/mise.toml`), copies it to `~/.config/mise/config.toml`, symlinks `/mise/data → $MISE_DATA_DIR` when overridden, puts shims on PATH, unsets `MISE_CONFIG_FILE`, runs `mise install` (no-op when cached; fails loudly so `restart: always` retries), exports `JAVA_HOME`/`DOTNET_ROOT` best-effort, then `exec opencode "$@"`.
 - `opencode-forge.sh` — POSIX `sh`; installed as `/etc/profile.d/opencode-forge.sh`; re-adds mise shims to PATH and exports `JAVA_HOME`/`DOTNET_ROOT` for login/interactive shells.
 - `mise.toml` — fallback toolchain config (node lts, python 3.12, java lts, dotnet lts); only used when nothing is mounted at `/mise/mise.toml`.
 - `docker-compose.example.yaml` — generic example; `README.md` — user-facing docs.
@@ -25,7 +25,7 @@ Verify with `curl -fsS -u "opencode:testpw" http://127.0.0.1:4096/api/info`. Reb
 - `OPENCODE_PASSWORD` must be set (any length) for `serve`; the entrypoint refuses to start without it. Debug commands (`docker run --entrypoint sh …`) are exempt.
 - API is on port `4096`; HTTP basic-auth username is `opencode`, password is `OPENCODE_PASSWORD`.
 - Toolchain versions are controlled by the mounted `mise.toml`: edit it on the host and restart the container — no image rebuild needed for version bumps. Rebuild for base-image or entrypoint changes, and to upgrade opencode itself.
-- `MISE_DATA_DIR` defaults to `/mise/data` (ephemeral container layer) — mount it persistently in deployments. OpenCode state lives at `/root/.local/share/opencode` (sessions, SQLite) and config at `/root/.config/opencode`; keep these and mise-data on real (non-network, non-FUSE) storage.
+- `MISE_DATA_DIR` defaults to `/mise/data` (ephemeral container layer) — mount it persistently in deployments. OpenCode state lives under the service user's home: `/home/opencode/.local/share/opencode` (sessions, SQLite) and `/home/opencode/.config/opencode` when the PUID drop is active (the deployment convention); `/root/...` for plain root runs. Keep these and mise-data on real (non-network, non-FUSE) storage.
 
 ## Pitfalls (verified, do not re-learn the hard way)
 
