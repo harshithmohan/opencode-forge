@@ -28,6 +28,7 @@ Everything host-specific is injected at runtime via env and mounts. No user path
 - **`mise.toml`** → mount over `/mise/mise.toml` (the default config path) on persistent storage.
 - **mise data** → mount over `/mise/data` so installed toolchains survive container recreation.
 - **opencode state**: `$HOME/.local/share/opencode` (sessions, SQLite) and `$HOME/.config/opencode` (config) → mount both for persistence. With `PUID` set, mount under `/home/opencode/...` — the service user cannot traverse `/root`.
+- **plugin cache**: `$HOME/.cache/opencode` → mount for persistence; without it, container recreation re-installs every plugin (~1 min). With a warm cache, startup reuses installed plugin versions — clear the mounted dir to force a refresh after plugin updates.
 
 Keep all of these on real (non-network, non-FUSE) storage: opencode's state is SQLite (WAL) and mise-data is thousands of small files.
 

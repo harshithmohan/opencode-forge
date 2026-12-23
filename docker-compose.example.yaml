@@ -32,6 +32,8 @@ services:
       # because the service user cannot traverse /root.
       - ./opencode-forge/state/share:/home/opencode/.local/share/opencode
       - ./opencode-forge/state/config:/home/opencode/.config/opencode
+      # Plugin cache: persist so reinstalls survive container recreation.
+      - ./opencode-forge/cache:/home/opencode/.cache/opencode
     cap_drop:
       - ALL
     # Only the caps the entrypoint needs to drop privileges (PUID/PGID).
