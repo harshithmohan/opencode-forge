@@ -1,0 +1,11 @@
+# opencode-forge fallback toolchain config.
+#
+# Used ONLY when no custom mise.toml is mounted at /mise/mise.toml (the
+# default MISE_CONFIG_FILE). Real deployments mount their own mise.toml;
+# this exists so a plain `docker run` still provisions something
+# useful. Keep it conservative — every entry here is installed on first start.
+[tools]
+node = "lts"
+python = "3.12"
+java = "lts"
+dotnet = "lts"

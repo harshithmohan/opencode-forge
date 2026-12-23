@@ -1,0 +1,28 @@
+# Example docker compose for opencode-forge.
+# Adjust the image name, paths, and port to your environment.
+# The image tag floats — pull the new image before redeploying.
+services:
+  opencode-forge:
+    image: <registry>/opencode-forge:latest
+    container_name: opencode-forge
+    restart: unless-stopped
+    ports:
+      - "4096:4096"
+    environment:
+      # Required for serve: HTTP basic-auth password.
+      # The container refuses to start without it.
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?set OPENCODE_PASSWORD in your environment}
+      # Toolchain config and install directory. Both optional; the values
+      # below are the image defaults — the mounts give them persistence.
+      MISE_CONFIG_FILE: /mise/mise.toml
+      MISE_DATA_DIR: /mise/data
+    volumes:
+      # Workspaces the agent operates on.
+      - ./workspaces/agent:/workspace/agent-workspace
+      - ./workspaces/code:/workspace/code-workspace
+      # Toolchain config and installed toolchains (mounted over the defaults).
+      - ./opencode-forge/mise.toml:/mise/mise.toml
+      - ./opencode-forge/mise-data:/mise/data
+      # opencode state (sessions, SQLite) and config.
+      - ./opencode-forge/state/share:/root/.local/share/opencode
+      - ./opencode-forge/state/config:/root/.config/opencode
