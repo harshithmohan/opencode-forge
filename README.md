@@ -28,6 +28,7 @@ A shared opencode agent service for the homelab. Instead of running opencode sep
 | `MISE_DATA_DIR` | no | Where mise installs toolchains. Defaults to `/mise/data`, which is ephemeral (container layer); deployments should mount over it for persistence. |
 | `PUID` / `PGID` | no | Fleet-style uid/gid to run as. Must be set together and numeric (partial or non-numeric values abort startup). When set and the container starts as root, the entrypoint chowns the opencode-owned dirs (`/home/opencode`, `$MISE_DATA_DIR`, `/workspace` top), adds `/etc/passwd`/`/etc/group` entries if unmapped, and re-execs as that user — `mise install`, the server, and agent shells all run as it. Requires `cap_add: SETUID, SETGID, CHOWN` (deploy with `cap_drop: ALL` plus those three). Unset → runs as root, as before. |
 | `TZ` | no | Passed through to the container (tzdata is installed). |
+| `DNS_SEARCH` | no | Space-separated DNS search domains appended to `/etc/resolv.conf` at startup. Defaults to `localdomain`, so short names resolve (e.g. `atlantis` → `atlantis.localdomain`) when Docker's generated `resolv.conf` has no search line (common when the host uses systemd-resolved). Set a custom value to override, or an empty string to disable. A real search list supplied by Docker (e.g. compose `dns_search:`) is left untouched unless `DNS_SEARCH` is set explicitly. |
 
 ## Recommended mounts
 
@@ -42,12 +43,13 @@ Keep all of these on real (non-network, non-FUSE) storage: opencode's state is S
 ## Startup sequence
 
 1. **Data-dir symlink** — when `MISE_DATA_DIR` is overridden, symlinks `/mise/data → $MISE_DATA_DIR`. Runs before the uid drop because `/mise` is root-owned.
-2. **PUID/PGID validation + uid drop** (only when `PUID`/`PGID` are set) — validates both are set and numeric; chowns the opencode-owned dirs, adds `/etc/passwd`/`/etc/group` entries if unmapped, sets `HOME=/home/opencode`, and re-execs as that uid via `setpriv`. Everything below then runs as the service user.
-3. **Password gate** — aborts `serve` without `OPENCODE_PASSWORD` set (any non-empty value).
-4. **Config resolution** — an explicitly set `MISE_CONFIG_FILE` must exist (otherwise exit 1); copies the active `mise.toml` (`MISE_CONFIG_FILE` or baked fallback) to `~/.config/mise/config.toml`, mise's standard global-default location, so shims resolve identically for the server, the TUI, and `docker exec` shells. Removes any stale copy when no config exists.
-5. **PATH fix** — puts `${MISE_DATA_DIR}/shims` on PATH.
-6. **`mise install`** — installs any tools not yet present; a no-op when everything is already installed. Fails loudly on network/integrity problems so the restart policy (`restart: always` / `unless-stopped`) retries instead of serving degraded.
-7. **Exec** the command (default `serve`) as PID 1 child, with `JAVA_HOME`/`DOTNET_ROOT` exported best-effort.
+2. **DNS search** — defaults the search domain to `localdomain` (overridable via `DNS_SEARCH`, empty disables) by appending a `search` line to `/etc/resolv.conf` when Docker provided none; runs before the uid drop because the file is root-owned.
+3. **PUID/PGID validation + uid drop** (only when `PUID`/`PGID` are set) — validates both are set and numeric; chowns the opencode-owned dirs, adds `/etc/passwd`/`/etc/group` entries if unmapped, sets `HOME=/home/opencode`, and re-execs as that uid via `setpriv`. Everything below then runs as the service user.
+4. **Password gate** — aborts `serve` without `OPENCODE_PASSWORD` set (any non-empty value).
+5. **Config resolution** — an explicitly set `MISE_CONFIG_FILE` must exist (otherwise exit 1); copies the active `mise.toml` (`MISE_CONFIG_FILE` or baked fallback) to `~/.config/mise/config.toml`, mise's standard global-default location, so shims resolve identically for the server, the TUI, and `docker exec` shells. Removes any stale copy when no config exists.
+6. **PATH fix** — puts `${MISE_DATA_DIR}/shims` on PATH.
+7. **`mise install`** — installs any tools not yet present; a no-op when everything is already installed. Fails loudly on network/integrity problems so the restart policy (`restart: always` / `unless-stopped`) retries instead of serving degraded.
+8. **Exec** the command (default `serve`) as PID 1 child, with `JAVA_HOME`/`DOTNET_ROOT` exported best-effort.
 
 ## Toolchain management
 

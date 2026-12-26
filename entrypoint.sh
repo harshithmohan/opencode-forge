@@ -2,6 +2,8 @@
 # opencode-forge entrypoint:
 #   0. point /mise/data at an overridden MISE_DATA_DIR (before the uid drop,
 #      while /mise is still writable)
+#   0c. DNS_SEARCH (default localdomain): append a search line to
+#       /etc/resolv.conf (before the uid drop, while it is still writable)
 #   1. optional uid drop (fleet PUID/PGID convention): when PUID/PGID are set
 #      and we start as root, fix ownership of the opencode-owned dirs and
 #      re-exec as that uid, so mise install / server / agent shells all run
@@ -41,6 +43,39 @@ if [ -n "${PUID:-}" ] || [ -n "${PGID:-}" ]; then
     case "$PGID" in
         *[!0-9]*) echo "opencode-forge: PGID must be numeric (got '$PGID')" >&2; exit 1 ;;
     esac
+fi
+
+# --- 0c. DNS search domain ------------------------------------------------------
+# Docker generates /etc/resolv.conf from the host file. When the host uses
+# systemd-resolved, its stub has `search .` (which Docker drops), so the
+# container gets no search domain and short names like `atlantis` are never
+# tried as `atlantis.localdomain`. Default the search domain to localdomain;
+# DNS_SEARCH overrides it (space-separated) and an empty value disables it.
+# The default leaves a real search/domain list supplied by Docker (e.g.
+# compose dns_search) untouched. Must run before the uid drop (resolv.conf is
+# root-owned); append in place because `sed -i`'s rename fails with EBUSY on
+# the bind-mounted file.
+if [ -f /etc/resolv.conf ]; then
+    if [ "${DNS_SEARCH+x}" = "x" ]; then
+        dns_search="$DNS_SEARCH"
+        dns_search_explicit=1
+    else
+        dns_search=localdomain
+        dns_search_explicit=0
+    fi
+    if [ -n "$dns_search" ]; then
+        if [ "$dns_search_explicit" = "0" ] \
+           && grep -Eq '^[[:space:]]*(search|domain)[[:space:]]+[^.[:space:]]' /etc/resolv.conf 2>/dev/null; then
+            : # Docker already provided a real search list; respect it
+        elif ! grep -Fqx "search $dns_search" /etc/resolv.conf 2>/dev/null; then
+            if [ -w /etc/resolv.conf ]; then
+                printf 'search %s\n' "$dns_search" >> /etc/resolv.conf \
+                    || echo "opencode-forge: could not write DNS_SEARCH to /etc/resolv.conf" >&2
+            else
+                echo "opencode-forge: /etc/resolv.conf is not writable; cannot apply DNS_SEARCH" >&2
+            fi
+        fi
+    fi
 fi
 
 # --- 1. uid drop (PUID/PGID) ----------------------------------------------------
