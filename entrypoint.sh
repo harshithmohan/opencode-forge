@@ -80,12 +80,14 @@ fi
 
 # --- 1. uid drop (PUID/PGID) ----------------------------------------------------
 # FORGE_DROP_PRIV marks the second pass so the re-exec doesn't loop. Only the
-# opencode-owned paths are chowned: home, mise data, and the /workspace top
-# dir — never recursed into the mounted workspaces. When PUID/PGID are unset
-# (plain `docker run`) everything below runs as before, as root.
+# opencode-owned paths are chowned: home, mise data, /tmp/opencode (created
+# root-owned by `opencode --version` during the image build; tools such as
+# screenshots need to write there), and the /workspace top dir — never
+# recursed into the mounted workspaces. When PUID/PGID are unset (plain
+# `docker run`) everything below runs as before, as root.
 if [ "${FORGE_DROP_PRIV:-}" != "1" ] && [ "$(id -u)" = "0" ] \
    && [ -n "${PUID:-}" ] && [ -n "${PGID:-}" ]; then
-    mkdir -p /home/opencode "${MISE_DATA_DIR:-/mise/data}"
+    mkdir -p /home/opencode "${MISE_DATA_DIR:-/mise/data}" /tmp/opencode
     # Tolerant chown: root (no DAC_OVERRIDE) cannot traverse directories the
     # app created as PUID with owner-only perms (e.g. plugin state under
     # ~/.local/state) — but those are already owned by PUID, so skipping them
@@ -96,6 +98,8 @@ if [ "${FORGE_DROP_PRIV:-}" != "1" ] && [ "$(id -u)" = "0" ] \
         || echo "opencode-forge: some paths already owned by ${PUID}:${PGID} (skipped)" >&2
     chown "${PUID}:${PGID}" /workspace 2>/dev/null \
         || echo "opencode-forge: could not chown /workspace (continuing)" >&2
+    chown "${PUID}:${PGID}" /tmp/opencode 2>/dev/null \
+        || echo "opencode-forge: could not chown /tmp/opencode (continuing)" >&2
     # setpriv drops by number only, leaving no passwd entry — and ssh refuses
     # to run for a uid that isn't in /etc/passwd ("No user exists for uid N").
     # Create the entries if PUID/PGID (or the opencode name) aren't already mapped.
